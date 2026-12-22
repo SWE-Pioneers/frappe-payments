@@ -29,6 +29,11 @@ REDIRECT_GATEWAYS = ("Local Bank Cards", "MPGS", "T-Lync")
 OTP_GATEWAYS = ("Sadad", "Adfali")
 
 
+def _plutu_amount_str(amount, currency: str = "LYD") -> str:
+	multiplier = 100 if str(currency or "LYD").upper() == "USD" else 1000
+	return str(int(round(float(amount) * multiplier)))
+
+
 class PlutuSettings(Document):
 	# begin: auto-generated types
 	# This code is auto-generated. Do not modify anything in this block.
@@ -44,16 +49,23 @@ class PlutuSettings(Document):
 		plutu_sadad_mobile: DF.Data | None
 	# end: auto-generated types
 
-	supported_currencies = ("LYD",)
+	supported_currencies = ("LYD", "USD")
 
 	def on_update(self):
 		create_payment_gateway("Plutu")
 
-	def validate_transaction_currency(self, currency):
+	def validate_transaction_currency(self, currency, sub_gateway=None):
 		if currency not in self.supported_currencies:
 			frappe.throw(
 				_("Please select another payment method. Plutu does not support transactions in currency '{0}'").format(
 					currency
+				)
+			)
+		active_sub = sub_gateway or self.plutu_gateway or "Sadad"
+		if currency == "USD" and active_sub != "MPGS":
+			frappe.throw(
+				_("Plutu supports USD only with MPGS. Please select MPGS for USD or use LYD for {0}.").format(
+					active_sub
 				)
 			)
 
@@ -73,7 +85,7 @@ class PlutuSettings(Document):
 		return path
 
 	def get_payment_url(self, **kwargs):
-		sub_gateway = self.plutu_gateway or "Sadad"
+		sub_gateway = kwargs.get("sub_gateway") or self.plutu_gateway or "Sadad"
 		amount = kwargs.get("amount")
 		currency = kwargs.get("currency") or "LYD"
 		reference_doctype = kwargs.get("reference_doctype")
@@ -82,7 +94,7 @@ class PlutuSettings(Document):
 		if not amount or not reference_doctype or not reference_docname:
 			frappe.throw(_("Missing amount or reference document for Plutu payment"))
 
-		self.validate_transaction_currency(currency)
+		self.validate_transaction_currency(currency, sub_gateway=sub_gateway)
 
 		integration_request = create_request_log(kwargs, service_name="Plutu")
 
@@ -101,7 +113,7 @@ class PlutuSettings(Document):
 	def _get_redirect_url(self, sub_gateway, amount, currency, kwargs, integration_request):
 		"""Local Bank Cards / MPGS / T-Lync: Plutu hosts the checkout, we get a redirect_url back."""
 		gateway_path = self._gateway_path(sub_gateway)
-		amount_str = str(int(round(float(amount) * 1000)))
+		amount_str = _plutu_amount_str(amount, currency)
 
 		payload = {
 			"amount": amount_str,
@@ -139,7 +151,7 @@ class PlutuSettings(Document):
 	def _get_otp_url(self, sub_gateway, amount, currency, kwargs, integration_request):
 		"""Sadad / Adfali: verify() sends an OTP, payer confirms it on the plutu-otp portal page."""
 		gateway_path = self._gateway_path(sub_gateway)
-		amount_str = str(int(round(float(amount) * 1000)))
+		amount_str = _plutu_amount_str(amount, currency)
 		mobile_no = kwargs.get("mobile_no") or self.plutu_sadad_mobile or ""
 
 		if not mobile_no:
@@ -291,7 +303,7 @@ def plutu_confirm_otp(transaction_id, otp, integration_request=None, **kwargs):
 
 		gateway_settings = frappe.get_single("Plutu Settings")
 		gateway_path = gateway_settings._gateway_path(sub_gateway)
-		amount_str = str(int(round(float(amount) * 1000)))
+		amount_str = _plutu_amount_str(amount, currency)
 
 		payload = {
 			"transaction_id": transaction_id,

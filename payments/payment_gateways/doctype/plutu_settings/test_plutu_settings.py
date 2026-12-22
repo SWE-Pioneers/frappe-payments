@@ -23,10 +23,11 @@ class TestPlutuSettings(FrappeTestCase):
 		self.assertEqual(set(REDIRECT_GATEWAYS) | set(OTP_GATEWAYS), set(GATEWAYS.keys()))
 		self.assertEqual(set(REDIRECT_GATEWAYS) & set(OTP_GATEWAYS), set())
 
-	def test_validate_transaction_currency_rejects_non_lyd(self):
+	def test_validate_transaction_currency_allows_lyd_and_mpgs_usd(self):
 		settings = frappe.get_single("Plutu Settings")
-		self.assertRaises(frappe.ValidationError, settings.validate_transaction_currency, "USD")
-		# LYD must not raise
+		self.assertRaises(frappe.ValidationError, settings.validate_transaction_currency, "EUR")
+		self.assertRaises(frappe.ValidationError, settings.validate_transaction_currency, "USD", "Sadad")
+		settings.validate_transaction_currency("USD", "MPGS")
 		settings.validate_transaction_currency("LYD")
 
 	def test_get_payment_url_requires_reference_doc(self):
